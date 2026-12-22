@@ -67,27 +67,30 @@ public class CurrencyLogger {
     }
 
     public void addEntry(@NotNull OperationContext context, @NotNull String log) {
-        String stripped = NightMessage.stripTags(log);
-
+        // Economy operations run on region threads, so tags for the file are
+        // stripped by the writer task; only console lines need it right away.
         if (this.logToConsole && context.shouldNotify(NotificationTarget.CONSOLE_LOGGER)) {
-            this.plugin.info(stripped);
+            this.plugin.info(NightMessage.stripTags(log));
         }
         if (this.logToFile && context.shouldNotify(NotificationTarget.FILE_LOGGER)) {
-            this.queue.add(new LogEntry(stripped, System.currentTimeMillis()));
+            this.queue.add(new LogEntry(log, System.currentTimeMillis()));
         }
     }
 
     public void write() {
         try {
+            boolean wrote = false;
             while (this.running && !this.queue.isEmpty()) {
                 LogEntry result = this.queue.poll(500, TimeUnit.MILLISECONDS);
                 if (result != null) {
                     String date = TimeUtil.getLocalDateTimeOf(result.timestamp()).format(this.formatter);
-                    this.writer.append("[").append(date).append("] ").append(result.log());
+                    this.writer.append("[").append(date).append("] ").append(NightMessage.stripTags(result.log()));
                     this.writer.newLine();
-                    this.writer.flush();
+                    wrote = true;
                 }
             }
+            // One flush per batch instead of one write call per line.
+            if (wrote && this.running) this.writer.flush();
         }
         catch (Exception exception) {
             exception.printStackTrace();
